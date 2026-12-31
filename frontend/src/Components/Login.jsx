@@ -29,11 +29,11 @@ export default function Login() {
 
   if (ready) return <App />;
   return (
-    <form onSubmit={submit} style={{ display: "grid", gap: 10, maxWidth: 280, margin: "20vh auto", padding: 16 }}>
+    <form onSubmit={submit} className="login">
       <h3>Alumnx AI Labs Assistant</h3>
-      <input name="user" placeholder="Username" required style={{ border: "1px solid #ccc", padding: 10 }} />
-      <input name="pass" type="password" placeholder="Password" required style={{ border: "1px solid #ccc", padding: 10 }} />
-      <button style={{ padding: 10 }}>Log in</button>
+      <input name="user" placeholder="Username" required />
+      <input name="pass" type="password" placeholder="Password" required />
+      <button>Log in</button>
       <p>{error}</p>
     </form>
   );

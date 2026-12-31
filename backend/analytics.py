@@ -70,7 +70,24 @@ def stats():
     stages = Counter()
     for u in usage:
         stages[u["stage"]] += u["input_tokens"] + u["output_tokens"]
+    days = {}
+    for u in usage:
+        d = days.setdefault(u["created_at"][:10], {"tokens": 0, "cost": 0})
+        d["tokens"] += u["input_tokens"] + u["output_tokens"]
+        d["cost"] += float(u["cost_usd"])
+    recent, asked = [], {}
+    for m in rows:
+        if m["role"] == "user":
+            asked[m["conversation_id"]] = m["content"]
+        else:
+            recent.append({**{k: m.get(k) for k in ("id", "sentiment", "sentiment_source", "tokens_in", "tokens_out", "cost_usd")},
+                           "question": asked.get(m["conversation_id"], "")[:80]})
     return {
+        "total_conversations": len({m["conversation_id"] for m in rows}),
+        "total_queries": sum(m["role"] == "user" for m in rows),
+        "total_tokens": sum(stages.values()),
+        "trend": [{"day": k, **v} for k, v in sorted(days.items())][-14:],
+        "recent": recent[::-1][:8],
         "question_types": Counter(m["question_type"] for m in rows if m.get("question_type")),
         "sentiment": Counter(m["sentiment"] for m in replies),
         "sources": Counter(m["sentiment_source"] for m in replies),
