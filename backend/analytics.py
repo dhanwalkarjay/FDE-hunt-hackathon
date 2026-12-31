@@ -56,10 +56,17 @@ def stats():
     replies = [m for m in rows if m["role"] == "assistant" and m["sentiment"]]
     chats = {}
     for u in usage:
-        c = chats.setdefault(u["conversation_id"], {"tokens_in": 0, "tokens_out": 0, "cost": 0})
+        c = chats.setdefault(u["conversation_id"], {
+            "tokens_in": 0, "tokens_out": 0, "cost": 0, "stages": Counter(),
+        })
         c["tokens_in"] += u["input_tokens"]
         c["tokens_out"] += u["output_tokens"]
         c["cost"] += float(u["cost_usd"])
+        c["stages"][u["stage"]] += u["input_tokens"] + u["output_tokens"]
+    for cid, c in chats.items():
+        mine = [m for m in rows if m["conversation_id"] == cid]
+        c["questions"] = sum(m["role"] == "user" for m in mine)
+        c["sentiment"] = Counter(m["sentiment"] for m in mine if m["sentiment"])
     stages = Counter()
     for u in usage:
         stages[u["stage"]] += u["input_tokens"] + u["output_tokens"]

@@ -4,16 +4,8 @@ import Dashboard from "./Components/Dashboard";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
-function loadChats() {
-  try {
-    return JSON.parse(localStorage.getItem("chats")) || [];
-  } catch {
-    return [];
-  }
-}
-
 export default function App() {
-  const [chats, setChats] = useState(loadChats);
+  const [chats, setChats] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
@@ -21,7 +13,12 @@ export default function App() {
   const [dash, setDash] = useState(false);
   const bottom = useRef(null);
 
-  useEffect(() => localStorage.setItem("chats", JSON.stringify(chats)), [chats]);
+  useEffect(() => {
+    fetch(`${API}/conversations`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setChats)
+      .catch(() => {});
+  }, []);
   useEffect(() => { bottom.current?.scrollIntoView(); }, [messages, busy]);
 
   async function refresh(id) {
@@ -132,6 +129,14 @@ export default function App() {
                     <button key={v} className={m.feedback === v ? "picked" : ""} onClick={() => rate(m.id, v)}>{v}</button>
                   ))}
                   {m.tokens_in != null && <span>{m.tokens_in} in, {m.tokens_out} out, ${Number(m.cost_usd).toFixed(5)}</span>}
+                  {m.stages && (
+                    <details>
+                      <summary>by stage</summary>
+                      {m.stages.map((t, k) => (
+                        <div key={k}>{t.stage}: {t.in} in, {t.out} out, ${t.cost.toFixed(6)}</div>
+                      ))}
+                    </details>
+                  )}
                 </div>
               )}
             </div>

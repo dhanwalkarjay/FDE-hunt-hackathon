@@ -1,23 +1,17 @@
 import os
 import uuid
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from analytics import router
 from agent import ask
+from auth import require_login
 from common import db
 from resume import recommend
 
-from fastapi import Depends
-from auth import require_login
-
 app = FastAPI(dependencies=[Depends(require_login)])
-
-# inside add_middleware:
-allow_origins=["http://localhost:5173", os.environ.get("FRONTEND_URL", "")],
-
 app.include_router(router)
 
 
@@ -37,6 +31,8 @@ def with_cost(cid, work):
         "tokens_in": sum(u["input_tokens"] for u in new),
         "tokens_out": sum(u["output_tokens"] for u in new),
         "cost_usd": sum(float(u["cost_usd"]) for u in new),
+        "stages": [{"stage": u["stage"], "in": u["input_tokens"], "out": u["output_tokens"],
+                    "cost": float(u["cost_usd"])} for u in reversed(new)],
     }).eq("id", last[0]["id"]).execute()
     return reply
 app.add_middleware(
@@ -44,6 +40,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "https://fde-hunt-hackathon.vercel.app",
+        os.environ.get("FRONTEND_URL", ""),
     ],
     allow_methods=["*"],
     allow_headers=["*"],
@@ -64,7 +61,7 @@ def chat(req: ChatRequest):
 
 @app.get("/conversations/{conversation_id}")
 def history(conversation_id: uuid.UUID):
-    rows = (db.table("messages").select("id,role,content,created_at,feedback,tokens_in,tokens_out,cost_usd")
+    rows = (db.table("messages").select("id,role,content,created_at,feedback,tokens_in,tokens_out,cost_usd,stages")
             .eq("conversation_id", str(conversation_id))
             .order("id").execute().data)
     return {"messages": rows}
@@ -80,8 +77,22 @@ def resume(file: UploadFile = File(...), conversation_id: uuid.UUID | None = For
         reply = with_cost(cid, lambda: recommend(cid, file.filename, data))
     except ValueError as e:
         raise HTTPException(400, str(e))
+    asked = (db.table("messages").select("id").eq("conversation_id", cid)
+             .eq("role", "user").order("id", desc=True).limit(1).execute().data)
+    db.table("messages").update({"question_type": "Job Opportunities"}).eq("id", asked[0]["id"]).execute()
     return {"conversation_id": cid, "reply": reply}
+
 
 @app.get("/login")
 def login():
     return {"ok": True}
+
+
+@app.get("/conversations")
+def conversations():
+    rows = (db.table("messages").select("conversation_id,content")
+            .eq("role", "user").order("id").execute().data)
+    titles = {}
+    for r in rows:
+        titles.setdefault(r["conversation_id"], r["content"][:40])
+    return [{"id": k, "title": v} for k, v in reversed(list(titles.items()))]

@@ -35,7 +35,11 @@ export default function Dashboard({ api }) {
       <div className="card">
         <h3>Conversations</h3>
         {s.conversations.map((c) => (
-          <div key={c.id}>{c.id.slice(0, 8)}: {c.tokens_in} in, {c.tokens_out} out, ${c.cost.toFixed(5)}</div>
+          <details key={c.id}>
+            <summary>{c.id.slice(0, 8)}: {c.questions} questions, {c.tokens_in} in, {c.tokens_out} out, ${c.cost.toFixed(5)}</summary>
+            <div>Stages: {Object.entries(c.stages).map(([k, v]) => `${k} ${v}`).join(", ")}</div>
+            <div>Sentiment: {Object.entries(c.sentiment).map(([k, v]) => `${k} ${v}`).join(", ") || "not judged yet"}</div>
+          </details>
         ))}
       </div>
     </section>
