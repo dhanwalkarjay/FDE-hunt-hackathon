@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
+import Dashboard from "./Components/Dashboard";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -17,10 +18,25 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dash, setDash] = useState(false);
   const bottom = useRef(null);
 
   useEffect(() => localStorage.setItem("chats", JSON.stringify(chats)), [chats]);
   useEffect(() => { bottom.current?.scrollIntoView(); }, [messages, busy]);
+
+  async function refresh(id) {
+    const res = await fetch(`${API}/conversations/${id}`);
+    if (res.ok) setMessages((await res.json()).messages);
+  }
+
+  async function rate(id, value) {
+    const res = await fetch(`${API}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message_id: id, conversation_id: activeId, value }),
+    });
+    if (res.ok) setMessages((m) => m.map((x) => (x.id === id ? { ...x, feedback: value } : x)));
+  }
 
   async function openChat(id) {
     if (busy) return;
@@ -58,6 +74,7 @@ export default function App() {
         setChats((c) => [{ id: data.conversation_id, title: message.slice(0, 40) }, ...c]);
       }
       setMessages((m) => [...m, { role: "assistant", content: data.reply }]);
+      await refresh(data.conversation_id);
     } catch {
       setMessages((m) => [...m, { role: "assistant", content: "Something went wrong. Please try again." }]);
     }
@@ -82,6 +99,7 @@ export default function App() {
         setChats((c) => [{ id: data.conversation_id, title: file.name.slice(0, 40) }, ...c]);
       }
       setMessages((m) => [...m, { role: "assistant", content: data.reply }]);
+      await refresh(data.conversation_id);
     } catch (err) {
       setMessages((m) => [...m, { role: "assistant", content: err.message || "Upload failed." }]);
     }
@@ -91,6 +109,7 @@ export default function App() {
   return (
     <div className="app">
       <aside>
+        <button onClick={() => setDash(!dash)}>{dash ? "← Back to chat" : "📊 Dashboard"}</button>
         <button onClick={() => openChat(null)}>+ New chat</button>
         {chats.map((c) => (
           <button key={c.id} className={c.id === activeId ? "active" : ""} onClick={() => openChat(c.id)}>
@@ -100,11 +119,20 @@ export default function App() {
       </aside>
       <main>
         <header>Alumnx AI Labs Assistant</header>
+        {dash ? <Dashboard api={API} /> : <>
         <section>
           {messages.map((m, i) => (
             <div key={i} className={`bubble ${m.role}`}>
               {m.content.split(/(https?:\/\/\S+)/).map((part, j) =>
                 j % 2 ? <a key={j} href={part} target="_blank" rel="noreferrer">{part}</a> : part
+              )}
+              {m.role === "assistant" && m.id && (
+                <div className="meta">
+                  {["Happy", "Neutral", "Not happy"].map((v) => (
+                    <button key={v} className={m.feedback === v ? "picked" : ""} onClick={() => rate(m.id, v)}>{v}</button>
+                  ))}
+                  {m.tokens_in != null && <span>{m.tokens_in} in, {m.tokens_out} out, ${Number(m.cost_usd).toFixed(5)}</span>}
+                </div>
               )}
             </div>
           ))}
@@ -119,6 +147,7 @@ export default function App() {
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message" maxLength={2000} />
           <button disabled={busy}>Send</button>
         </form>
+        </>}
       </main>
     </div>
   );

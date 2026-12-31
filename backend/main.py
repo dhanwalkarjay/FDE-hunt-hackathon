@@ -4,11 +4,33 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from ask import ask
+from analytics import router
+from agent import ask
 from common import db
 from resume import recommend
 
 app = FastAPI()
+app.include_router(router)
+
+
+def usage_rows(cid, after=0):
+    return (db.table("token_usage").select("*").eq("conversation_id", cid)
+            .gt("id", after).order("id", desc=True).execute().data)
+
+
+def with_cost(cid, work):
+    """Run one query and attach its tokens and cost to the reply."""
+    before = usage_rows(cid)
+    reply = work()
+    new = usage_rows(cid, before[0]["id"] if before else 0)
+    last = (db.table("messages").select("id").eq("conversation_id", cid)
+            .eq("role", "assistant").order("id", desc=True).limit(1).execute().data)
+    db.table("messages").update({
+        "tokens_in": sum(u["input_tokens"] for u in new),
+        "tokens_out": sum(u["output_tokens"] for u in new),
+        "cost_usd": sum(float(u["cost_usd"]) for u in new),
+    }).eq("id", last[0]["id"]).execute()
+    return reply
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],  # your React dev server
@@ -25,13 +47,13 @@ class ChatRequest(BaseModel):
 @app.post("/chat")
 def chat(req: ChatRequest):
     conversation_id = str(req.conversation_id or uuid.uuid4())
-    reply = ask(conversation_id, req.message)
+    reply = with_cost(conversation_id, lambda: ask(conversation_id, req.message))
     return {"conversation_id": conversation_id, "reply": reply}
 
 
 @app.get("/conversations/{conversation_id}")
 def history(conversation_id: uuid.UUID):
-    rows = (db.table("messages").select("role,content,created_at")
+    rows = (db.table("messages").select("id,role,content,created_at,feedback,tokens_in,tokens_out,cost_usd")
             .eq("conversation_id", str(conversation_id))
             .order("id").execute().data)
     return {"messages": rows}
@@ -44,7 +66,7 @@ def resume(file: UploadFile = File(...), conversation_id: uuid.UUID | None = For
         raise HTTPException(400, "The file is larger than 5 MB.")
     cid = str(conversation_id or uuid.uuid4())
     try:
-        reply = recommend(cid, file.filename, data)
+        reply = with_cost(cid, lambda: recommend(cid, file.filename, data))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"conversation_id": cid, "reply": reply}

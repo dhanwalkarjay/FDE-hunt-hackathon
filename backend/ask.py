@@ -1,3 +1,4 @@
+import json
 import uuid
 from google.genai import types
 from common import MODEL, ai, db, embed
@@ -35,13 +36,24 @@ def ask(conversation_id, question):
             .order("id", desc=True).limit(6).execute().data)
     history = "\n".join(f"{m['role']}: {m['content']}" for m in reversed(past))
 
-    search = question
-    if history:
-        search = generate(
-            conversation_id, "rewrite",
-            f"History:\n{history}\n\nLatest message: {question}",
-            "Rewrite the latest message as a standalone question. Return only the question.",
-        )
+    out = generate(
+        conversation_id, "intent_rewrite",
+        f"History:\n{history}\n\nLatest message: {question}",
+        'Return only JSON: {"question": "the latest message as a standalone question", '
+        '"type": "Programs & Courses | Job Opportunities | Admission & Cohorts | Career Guidance | Others"}. '
+        "type must be exactly one of those five.",
+    )
+    try:
+        info = json.loads(out[out.index("{"):out.rindex("}") + 1])
+    except ValueError:
+        info = {}
+    search = info.get("question") or question
+
+    tokens = max(1, len(search) // 4)  # estimate: the embedding reply has no token count
+    db.table("token_usage").insert({
+        "conversation_id": conversation_id, "stage": "embed_query",
+        "input_tokens": tokens, "output_tokens": 0, "cost_usd": tokens * 0.20 / 1_000_000,
+    }).execute()
 
     found = db.rpc("match_chunks", {"query_embedding": embed(search), "match_count": 6}).execute().data
     print(f"  [searched for: {search}]")
@@ -52,8 +64,10 @@ def ask(conversation_id, question):
                       f"Context:\n{context}\n\nQuestion: {search}", SYSTEM)
 
     db.table("messages").insert([
-        {"conversation_id": conversation_id, "role": "user", "content": question},
-        {"conversation_id": conversation_id, "role": "assistant", "content": answer},
+        {"conversation_id": conversation_id, "role": "user", "content": question,
+         "question_type": info.get("type", "Others")},
+        {"conversation_id": conversation_id, "role": "assistant", "content": answer,
+         "question_type": None},
     ]).execute()
     return answer
 
