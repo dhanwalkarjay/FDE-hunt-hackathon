@@ -1,3 +1,4 @@
+import os
 import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -9,7 +10,14 @@ from agent import ask
 from common import db
 from resume import recommend
 
-app = FastAPI()
+from fastapi import Depends
+from auth import require_login
+
+app = FastAPI(dependencies=[Depends(require_login)])
+
+# inside add_middleware:
+allow_origins=["http://localhost:5173", os.environ.get("FRONTEND_URL", "")],
+
 app.include_router(router)
 
 
@@ -70,3 +78,7 @@ def resume(file: UploadFile = File(...), conversation_id: uuid.UUID | None = For
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"conversation_id": cid, "reply": reply}
+
+@app.get("/login")
+def login():
+    return {"ok": True}
