@@ -41,7 +41,10 @@ def with_cost(cid, work):
     return reply
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],  # your React dev server
+    allow_origins=[
+        "http://localhost:5173",
+        "https://fde-hunt-hackathon.vercel.app",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )
