@@ -4,8 +4,19 @@ import App from "../App.jsx";
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const plainFetch = window.fetch.bind(window);
 
+// send the login with every request to our API, and nowhere else
+function applyLogin(auth) {
+  window.fetch = (url, options = {}) =>
+    String(url).startsWith(API)
+      ? plainFetch(url, { ...options, headers: { ...options.headers, Authorization: auth } })
+      : plainFetch(url, options);
+}
+
+const saved = sessionStorage.getItem("auth");
+if (saved) applyLogin(saved);
+
 export default function Login() {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(Boolean(saved));
   const [error, setError] = useState("");
 
   async function submit(e) {
@@ -19,11 +30,8 @@ export default function Login() {
     } catch {
       return setError("Cannot reach the server.");
     }
-    // send the login with every request to our API, and nowhere else
-    window.fetch = (url, options = {}) =>
-      String(url).startsWith(API)
-        ? plainFetch(url, { ...options, headers: { ...options.headers, Authorization: auth } })
-        : plainFetch(url, options);
+    sessionStorage.setItem("auth", auth); // cleared when the tab closes
+    applyLogin(auth);
     setReady(true);
   }
 
